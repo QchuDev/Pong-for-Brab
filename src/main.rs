@@ -13,6 +13,9 @@ use player::*;
 mod bot;
 use bot::*;
 
+mod agent;
+use agent::*;
+
 mod ball;
 use ball::*;
 

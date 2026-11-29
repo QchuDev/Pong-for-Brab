@@ -4,7 +4,7 @@ use rand::RngExt;
 
 use crate::points::Goal;
 use crate::{
-    audio::{BALL_HIT_MP3, GOAl_MP3},
+    audio::{BALL_HIT_MP3, GOAL_MP3},
     points::GoalEvent,
 };
 
@@ -166,7 +166,7 @@ fn on_collision_sound(
     for goal_e in &goal_query {
         if goal_e == event.collider1 || goal_e == event.collider2 {
             commands.spawn((
-                AudioPlayer::new(asset_server.load(GOAl_MP3)),
+                AudioPlayer::new(asset_server.load(GOAL_MP3)),
                 PlaybackSettings::DESPAWN.with_speed(ball_speed_gain),
             ));
             return;
