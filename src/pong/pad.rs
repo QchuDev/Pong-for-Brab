@@ -1,6 +1,6 @@
-use crate::bot::Bot;
-use crate::player::Player;
-use crate::points::Team;
+use crate::pong::bot::Bot;
+use crate::pong::player::Player;
+use crate::pong::points::Team;
 use avian2d::collision::collider::Collider;
 use avian2d::collision::collision_events::CollisionEventsEnabled;
 use avian2d::dynamics::rigid_body::{Dominance, LockedAxes, Restitution, RigidBody};

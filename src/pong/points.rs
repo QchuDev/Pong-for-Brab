@@ -1,6 +1,6 @@
 use crate::{
-    SCREEN_HEIGHT, SCREEN_WIDTH,
-    ball::{Ball, BallBundle},
+    consts::{SCREEN_HEIGHT, SCREEN_WIDTH},
+    pong::ball::{Ball, BallBundle},
 };
 use avian2d::{
     collision::{

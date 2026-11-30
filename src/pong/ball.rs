@@ -2,8 +2,8 @@ use avian2d::prelude::*;
 use bevy::prelude::*;
 use rand::RngExt;
 
-use crate::points::Goal;
-use crate::{
+use crate::pong::points::Goal;
+use crate::pong::{
     audio::{BALL_HIT_MP3, GOAL_MP3},
     points::GoalEvent,
 };

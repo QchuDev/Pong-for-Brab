@@ -1,7 +1,7 @@
 use avian2d::dynamics::rigid_body::LinearVelocity;
 use bevy::prelude::*;
 
-use crate::ball::Ball;
+use crate::pong::ball::Ball;
 const BOT_MAX_SPEED: f32 = 240.0;
 const BOT_SPEED_MUTLIPLIER: f32 = 10.0;
 
