@@ -1,13 +1,12 @@
 // player.rs
-use avian2d::prelude::*;
 use bevy::prelude::*;
 
-use crate::consts::MOVE_SPEED;
+use crate::pong::pad::PadInput;
 
 pub struct PlayerPlugin;
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(FixedUpdate, move_player);
+        app.add_systems(FixedUpdate, set_input);
     }
 }
 
@@ -15,10 +14,7 @@ impl Plugin for PlayerPlugin {
 pub struct Player; // Moved from main.rs to here
 
 // Control de players pad
-pub fn move_player(
-    player: Single<&mut LinearVelocity, With<Player>>,
-    input: Res<ButtonInput<KeyCode>>,
-) {
+pub fn set_input(player: Single<&mut PadInput, With<Player>>, input: Res<ButtonInput<KeyCode>>) {
     let mut y_dir = 0.0;
 
     if input.pressed(KeyCode::KeyK) {
@@ -29,6 +25,6 @@ pub fn move_player(
         y_dir -= 1.0;
     }
 
-    let mut player_vel = player.into_inner();
-    player_vel.y = MOVE_SPEED * y_dir;
+    let mut pad_input = player.into_inner();
+    pad_input.0 = y_dir;
 }

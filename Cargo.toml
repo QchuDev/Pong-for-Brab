@@ -7,6 +7,7 @@ edition = "2024"
 avian2d = "0.8" # PHYSICS and COLLISIONS LIBRARY FOR BEVY
 bevy = {version="0.20.0", features = ["mp3"]}
 brab = {git = "https://github.com/qchudev/brab", branch = "main"} # NEURAL NETWORK PROVIDER
+nalgebra = "0.35.0"
 rand = "0.10.3"
 
 # Enable a small amount of optimization in the dev profile.
