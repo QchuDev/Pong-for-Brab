@@ -1,48 +1,19 @@
-use crate::consts::*;
-use crate::pong::{
-    ball::BallPlugin, bot::BotPlugin, pad::PadPlugin, player::PlayerPlugin, points::PointsPlugin,
-};
-use avian2d::prelude::*;
 use bevy::prelude::*;
-mod audio;
-mod ball;
-mod bot;
-mod pad;
-mod player;
-mod points;
 
-// The PongPlugin
-pub struct PongPlugin;
-impl Plugin for PongPlugin {
+#[derive(Resource, Default)]
+pub struct PlayerAction(pub i8); // -1, 0, 1
+
+// PlayerInput { dir } 
+// Human, Agent or Bot { match_id }
+// GameManager { match_id, players_scores, ball}
+// Pad + Ball <-- { match_id }
+
+// fn map { match_id } <-- spawns all stuff
+
+
+pub struct PongCorePlugin;
+impl Plugin for PongCorePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup_scene)
-            .insert_resource(Gravity::ZERO) // this should be inserted at PongPlugin
-            .add_plugins((
-                BallPlugin, // ball + pad + points + physics= PongPlugin
-                PadPlugin,
-                PointsPlugin,
-                PhysicsPlugins::default(),
-                PlayerPlugin, // player + agent + bot= PlayersPlugin
-                BotPlugin,
-            ));
+        println!("Pong's Core Plugin enabled");
     }
-}
-
-fn setup_scene(mut commands: Commands) {
-    commands.spawn(Camera2d);
-    //setup walls
-    commands.spawn((
-        RigidBody::Static,
-        Transform::from_xyz(0.0, SCREEN_HEIGHT as f32 * 0.5, 0.0),
-        Collider::rectangle(SCREEN_WIDTH as f32, 10.0),
-        Friction::ZERO,
-        CollisionEventsEnabled,
-    ));
-    commands.spawn((
-        RigidBody::Static,
-        Transform::from_xyz(0.0, -(SCREEN_HEIGHT as f32 * 0.5), 0.0),
-        Collider::rectangle(SCREEN_WIDTH as f32, 10.0),
-        Friction::ZERO,
-        CollisionEventsEnabled,
-    ));
 }
