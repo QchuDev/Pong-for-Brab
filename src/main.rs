@@ -1,72 +1,79 @@
+use crate::{
+    pong_core::{AgentAction, PongCorePlugin},
+    pong_visuals::PongVisualsPlugin,
+};
 use bevy::prelude::*;
-use brab::evolution::{environment::{BrabEnvironment, EnvReset, EnvStep}, state::State};
+use brab::evolution::{
+    environment::{BrabEnvironment, EnvReset, EnvStep},
+    state::State,
+};
+use brab::{
+    evolution::{population::Population, simulator::Simulator},
+    network::config::NetworkConfig,
+};
 use nalgebra::{DVector, dvector};
-use brab::{evolution::{population::Population, simulator::Simulator}, network::config::NetworkConfig};
 
-use crate::pong::{PlayerAction, PongCorePlugin};
-
-mod pong;
-
-// CONSTANTS ======================
-pub const SCREEN_WIDTH: u32 = 800;
-pub const SCREEN_HEIGHT: u32 = 600;
-// Pong
-pub const PLAYER_SPEED: f32 = 200.0; // pixels per second 
-pub const BALL_SIZE: f32 = 6.0;
-pub const BALL_MIN_SPEED_X: f32 = 220.0;
-pub const BALL_WAIT: f32 = 2.0;
-// Files 
-pub const BALL_HIT_MP3: &str = "sounds/hit.mp3";
-pub const GOAL_MP3: &str = "sounds/goal.mp3";
+mod pong_core;
+mod pong_visuals;
 
 // BRAB IMPLEMENTATIONS ===========================
 // Initialize the environment with the BEVY's APP
 // Where all the bevy environment is wrapped by Simulator
 pub struct PongEnv {
     app: App,
+    steps: usize,
 }
 impl PongEnv {
     fn new() -> Self {
         let mut app = App::default();
-        app.insert_resource(PlayerAction(0)); // this where we tell the bevy's agent how to move
-        app.add_plugins((MinimalPlugins, PongCorePlugin));
+        app.insert_resource(AgentAction(0.)); // this where we tell the bevy's agent how to move
+        app.add_plugins((DefaultPlugins, PongCorePlugin));
         app.finish();
         app.cleanup();
-        Self {
-            app: app, 
-        }
+        Self { app: app, steps: 0 }
     }
 }
 
 impl BrabEnvironment for PongEnv {
     fn step(&mut self, action: DVector<f64>) -> EnvStep {
+        // extract action
+        let chosen_direction: f32 = action.argmax().0 as f32 - 1.; // choosing the most probable action
+        // (if softmax)
+
+        self.app.world_mut().resource_mut::<AgentAction>().0 = chosen_direction; // Agents direction
+
+        // check for last step
+        let has_finished = self.steps >= 1_200; // more than 10 steps?? out
+        self.steps = if has_finished { 0 } else { self.steps + 1 };
+
+        // initialize new_state and reward
         let new_state = State(dvector![]);
         let reward = 0;
-        let has_finished = true; // NOTE: change this to false, true avoids inf loop
- 
-        // Agents chooses from 3 diferent options
-        // - Down, Stay and Up (0 ,0 ,0)
-        //
-        // AgentInput(i8) <--- -1, 0, 1
-        // Passing the action to the bevy engine as a resource
-        // direct transformation from index to direction
- 
-        let chosen_direction: i8 = action.argmax().0 as i8 - 1;
-        self.app.world_mut().resource_mut::<PlayerAction>().0 = chosen_direction; // Agents direction
 
-
+        // update bevy's app + return Step Result to Simulator
         self.app.update();
         EnvStep::EnvOk(new_state, reward, has_finished)
     }
 
     fn reset(&mut self) -> EnvReset {
+        // set the bevy world to the begginig
         EnvReset(State(DVector::zeros(10)))
     }
-
 }
 
 fn main() {
-    let nn_config = NetworkConfig::default().with_shape(&[6, 10, 8, 3]);
-    let mut sim = Simulator::new(PongEnv::new(), Population::new(nn_config, 5));
-    sim.run(10, 5);
+    match std::env::args().nth(1).as_deref() {
+        Some("watch") => {
+            // Visual mode of pong
+            App::default()
+                .insert_resource(AgentAction(0.))
+                .add_plugins((PongCorePlugin, PongVisualsPlugin))
+                .run();
+        }
+        _ => {
+            let nn_config = NetworkConfig::default().with_shape(&[6, 10, 8, 3]);
+            let mut sim = Simulator::new(PongEnv::new(), Population::new(nn_config, 5));
+            sim.run(10, 5);
+        }
+    }
 }
