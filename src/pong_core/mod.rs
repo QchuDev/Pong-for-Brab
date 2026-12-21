@@ -173,7 +173,7 @@ fn reset_match(mut match_score: ResMut<MatchScore>) {
 
 fn move_players(players: Query<(&mut LinearVelocity, &PlayerInput)>) {
     for (mut p_vel, p_in) in players {
-        p_vel.y = p_in.0 as f32 * PLAYER_SPEED;
+        p_vel.y = p_vel.y.lerp(p_in.0 as f32 * PLAYER_SPEED, 0.4);
     }
 }
 
