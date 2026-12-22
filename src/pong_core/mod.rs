@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use avian2d::{
     PhysicsPlugins,
     collision::{
@@ -10,10 +8,9 @@ use avian2d::{
         ccd::{CcdFilter, SweepMode, SweptCcd},
         integrator::Gravity,
         rigid_body::{Friction, LinearVelocity, LockedAxes, Restitution, RigidBody},
-        solver::schedule::SolverSystems::ContinuousCollision,
     },
 };
-use bevy::{input::keyboard::KeyboardInput, prelude::*, sprite::Anchor, ui::AlignContent::Center};
+use bevy::prelude::*;
 
 // Pong
 pub const PLAYER_SPEED: f32 = 200.0; // pixels per second 
@@ -44,14 +41,17 @@ pub struct Ball;
 #[derive(Component)]
 pub struct Goal;
 
-#[derive(Component)]
+#[derive(Component, Clone)]
 enum Team {
     Left = 0,
     Right = 1,
 }
 
 #[derive(Resource)]
-pub struct MatchScore(usize, usize); // TEAM LEFT - TEAM RIGHT
+pub struct MatchScore(pub usize, pub usize); // TEAM LEFT - TEAM RIGHT
+
+#[derive(Event)]
+pub struct ScoreEvent(Team);
 
 pub struct PongCorePlugin;
 impl Plugin for PongCorePlugin {
@@ -148,23 +148,6 @@ fn spawn_map(mut commands: Commands) {
         Restitution::new(1.),
         Friction::ZERO,
     ));
-
-    // Score Display
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            top: percent(5),
-            width: percent(100),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        Text("0 - 0".to_string()),
-        TextFont {
-            font_size: FontSize::Px(60.),
-            ..default()
-        },
-        TextLayout::justify(Justify::Center),
-    ));
 }
 
 fn reset_match(mut match_score: ResMut<MatchScore>) {
@@ -202,9 +185,16 @@ fn human_input(
 
 fn check_for_goal(
     event: On<CollisionStart>,
+    mut commands: Commands,
+    ball: Single<Entity, With<Ball>>,
     goals: Query<(Entity, &Team), With<Goal>>,
     mut match_score: ResMut<MatchScore>,
 ) {
+    let ball_e = ball.into_inner();
+    if ball_e != event.collider1 && ball_e != event.collider2 {
+        return;
+    }
+
     for (g_e, g_t) in goals {
         if g_e == event.collider1 || g_e == event.collider2 {
             match g_t {
@@ -215,6 +205,7 @@ fn check_for_goal(
                     match_score.1 += 1;
                 }
             }
+            commands.trigger(ScoreEvent(g_t.clone()));
         }
     }
 }

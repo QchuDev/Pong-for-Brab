@@ -1,4 +1,4 @@
-use crate::pong_core::{Ball, Goal, Pad};
+use crate::pong_core::{Ball, Goal, MatchScore, Pad, ScoreEvent};
 use avian2d::debug_render::PhysicsDebugPlugin;
 use bevy::{
     camera::ScalingMode,
@@ -13,6 +13,9 @@ pub const SCREEN_HEIGHT: u32 = 720;
 // Files
 pub const BALL_HIT_MP3: &str = "sounds/hit.mp3";
 pub const GOAL_MP3: &str = "sounds/goal.mp3";
+
+#[derive(Component)]
+struct ScoreDisplay;
 
 // THIS PLUGIN SHOULD HAVE VISUALS & SOUNDS
 pub struct PongVisualsPlugin;
@@ -30,7 +33,8 @@ impl Plugin for PongVisualsPlugin {
                     ..default()
                 }),
         )
-        .add_plugins(PhysicsDebugPlugin)
+        //.add_plugins(PhysicsDebugPlugin)
+        .add_observer(update_score_display)
         .add_systems(Startup, (spawn_camera, add_sprites).chain());
 
         info!("Pong's Visuals Plugin enabled");
@@ -73,4 +77,31 @@ fn add_sprites(
             .entity(g)
             .insert(Sprite::from_image(asset_server.load("sprites/goal.png")));
     }
+
+    // Score Display
+    commands.spawn((
+        ScoreDisplay,
+        Node {
+            position_type: PositionType::Absolute,
+            top: percent(5),
+            width: percent(100),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        Text("0 - 0".to_string()),
+        TextFont {
+            font_size: FontSize::Px(60.),
+            ..default()
+        },
+        TextLayout::justify(Justify::Center),
+    ));
+}
+
+fn update_score_display(
+    _: On<ScoreEvent>, // is not needed for updating the display
+    display: Single<&mut Text, With<ScoreDisplay>>,
+    match_score: Res<MatchScore>,
+) {
+    let mut txt = display.into_inner();
+    txt.0 = String::from(format!("{} - {}", match_score.0, match_score.1));
 }
