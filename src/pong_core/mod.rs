@@ -9,14 +9,16 @@ use avian2d::{
         integrator::Gravity,
         rigid_body::{Friction, LinearVelocity, LockedAxes, Restitution, RigidBody},
     },
+    physics_transform::Position,
 };
-use bevy::prelude::*;
+use bevy::{gltf::gltf::animation::Property::Translation, prelude::*};
 
 // Pong
 pub const PLAYER_SPEED: f32 = 200.0; // pixels per second 
 pub const BALL_SPEED: f32 = 220.0;
 pub const BALL_WAIT: f32 = 2.0;
 const PAD_DISPLACEMENT: f32 = 160.;
+const PAD_STIFNESS: f32 = 0.6;
 const FIELD_SIZE: Vec2 = vec2(380., 216.);
 
 // Agents, Player and I/O
@@ -53,6 +55,12 @@ pub struct MatchScore(pub usize, pub usize); // TEAM LEFT - TEAM RIGHT
 #[derive(Event)]
 pub struct ScoreEvent(Team);
 
+#[derive(Event)]
+pub struct RespawnBall;
+
+#[derive(Event)]
+pub struct ResetMatch;
+
 pub struct PongCorePlugin;
 impl Plugin for PongCorePlugin {
     fn build(&self, app: &mut App) {
@@ -60,9 +68,10 @@ impl Plugin for PongCorePlugin {
             .insert_resource(Gravity::ZERO)
             .add_plugins(PhysicsPlugins::default())
             .add_observer(check_for_goal)
-            .add_systems(PreStartup, (spawn_map, reset_match).chain())
+            .add_observer(on_respawn_ball)
+            .add_systems(PreStartup, (spawn_map).chain())
             .add_systems(FixedUpdate, (move_players, limit_ball_speed).chain())
-            .add_systems(Update, (bot_input, human_input));
+            .add_systems(Update, (bot_input, human_input, agent_input));
 
         info!("Pong's Core Plugin enabled");
     }
@@ -86,8 +95,8 @@ fn spawn_map(mut commands: Commands) {
     // Brab Agent
     commands.spawn((
         Team::Right,
-        //Agent,
-        Human,
+        Agent,
+        // Human,
         PlayerInput(0.),
         Transform::from_xyz(PAD_DISPLACEMENT, 0., 0.),
         Pad,
@@ -150,13 +159,9 @@ fn spawn_map(mut commands: Commands) {
     ));
 }
 
-fn reset_match(mut match_score: ResMut<MatchScore>) {
-    *match_score = MatchScore(0, 0);
-}
-
 fn move_players(players: Query<(&mut LinearVelocity, &PlayerInput)>) {
     for (mut p_vel, p_in) in players {
-        p_vel.y = p_vel.y.lerp(p_in.0 as f32 * PLAYER_SPEED, 0.4);
+        p_vel.y = p_vel.y.lerp(p_in.0 as f32 * PLAYER_SPEED, PAD_STIFNESS);
     }
 }
 
@@ -183,6 +188,11 @@ fn human_input(
     human.0 = dir;
 }
 
+fn agent_input(action: Res<AgentAction>, agent: Single<&mut PlayerInput, With<Agent>>) {
+    let mut agent_input = agent.into_inner();
+    agent_input.0 = action.0;
+}
+
 fn check_for_goal(
     event: On<CollisionStart>,
     mut commands: Commands,
@@ -206,6 +216,7 @@ fn check_for_goal(
                 }
             }
             commands.trigger(ScoreEvent(g_t.clone()));
+            commands.trigger(RespawnBall);
         }
     }
 }
@@ -213,4 +224,13 @@ const BALL_MIN_SPEED_X: f32 = 200.;
 fn limit_ball_speed(ball: Single<&mut LinearVelocity, With<Ball>>) {
     let mut ball_vel = ball.into_inner();
     ball_vel.x = ball_vel.x.signum() * ball_vel.x.max(BALL_MIN_SPEED_X);
+}
+
+fn on_respawn_ball(
+    _: On<RespawnBall>,
+    ball: Single<(&mut Position, &mut LinearVelocity), With<Ball>>,
+) {
+    let (mut b_pos, mut b_vel) = ball.into_inner();
+    *b_pos = Position::from_xy(0., 0.);
+    b_vel.0 = vec2(0., 0.);
 }

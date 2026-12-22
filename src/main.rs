@@ -1,11 +1,15 @@
 use crate::{
-    pong_core::{AgentAction, PongCorePlugin},
+    pong_core::{Agent, AgentAction, Ball, MatchScore, PlayerInput, PongCorePlugin},
     pong_visuals::PongVisualsPlugin,
 };
+use avian2d::{dynamics::rigid_body::LinearVelocity, physics_transform::Position};
 use bevy::prelude::*;
-use brab::evolution::{
-    environment::{BrabEnvironment, EnvReset, EnvStep},
-    state::State,
+use brab::{
+    evolution::{
+        environment::{BrabEnvironment, EnvReset, EnvStep},
+        state::State,
+    },
+    network::neural_functions::ReLu,
 };
 use brab::{
     evolution::{population::Population, simulator::Simulator},
@@ -21,7 +25,7 @@ mod pong_visuals;
 // Where all the bevy environment is wrapped by Simulator
 pub struct PongEnv {
     app: App,
-    steps: usize,
+    steps: u32,
 }
 impl PongEnv {
     fn new() -> Self {
@@ -36,28 +40,81 @@ impl PongEnv {
 
 impl BrabEnvironment for PongEnv {
     fn step(&mut self, action: DVector<f64>) -> EnvStep {
-        // extract action
-        let chosen_direction: f32 = action.argmax().0 as f32 - 1.; // choosing the most probable action
-        // (if softmax)
+        self.app.update();
 
-        self.app.world_mut().resource_mut::<AgentAction>().0 = chosen_direction; // Agents direction
+        let world = self.app.world_mut();
+
+        // extract action
+        let chosen_direction: f32 = action.argmax().0 as f32 - 1.;
+
+        world.resource_mut::<AgentAction>().0 = chosen_direction; // Agents direction
 
         // check for last step
-        let has_finished = self.steps >= 1_200; // more than 10 steps?? out
+        let has_finished = self.steps >= 3_600; // more than 10 steps?? out
         self.steps = if has_finished { 0 } else { self.steps + 1 };
 
+        // RIVAl POSIITION
+        let Ok(rival_pos) = world
+            .query_filtered::<&Position, (With<PlayerInput>, Without<Agent>)>()
+            .single(world)
+            .map(|p| p.0)
+        else {
+            return EnvStep::EnvError("ball_pos not found".to_string());
+        };
+
+        // AGENT POSIITION
+        let Ok(agent_pos) = world
+            .query_filtered::<&Position, With<Agent>>()
+            .single(world)
+            .map(|p| p.0)
+        else {
+            return EnvStep::EnvError("ball_pos not found".to_string());
+        };
+
+        // BALL POSIITION
+        let Ok(ball_pos) = world
+            .query_filtered::<&Position, With<Ball>>()
+            .single(world)
+            .map(|p| p.0)
+        else {
+            return EnvStep::EnvError("ball_pos not found".to_string());
+        };
+
+        // BALL VELOCITY
+        let Ok(ball_vel) = world
+            .query_filtered::<&LinearVelocity, With<Ball>>()
+            .single(world)
+            .map(|p| p.0)
+        else {
+            return EnvStep::EnvError("ball_vel not found".to_string());
+        };
+
         // initialize new_state and reward
-        let new_state = State(dvector![]);
-        let reward = 0;
+        let new_state = State(dvector![
+            // agent state
+            agent_pos.y as f64,
+            // rival state
+            rival_pos.x as f64,
+            rival_pos.y as f64,
+            // ball state
+            ball_pos.x as f64,
+            ball_pos.y as f64,
+            ball_vel.x as f64,
+            ball_vel.y as f64,
+        ]);
+
+        // reward = points difference
+        let points_on_favor = self.app.world().resource::<MatchScore>().1 as i32;
+        let points_againts = self.app.world().resource::<MatchScore>().0 as i32;
+        let reward = (points_on_favor - points_againts).max(0) as u32;
 
         // update bevy's app + return Step Result to Simulator
-        self.app.update();
         EnvStep::EnvOk(new_state, reward, has_finished)
     }
 
     fn reset(&mut self) -> EnvReset {
         // set the bevy world to the begginig
-        EnvReset(State(DVector::zeros(10)))
+        EnvReset(State(dvector![]))
     }
 }
 
@@ -71,9 +128,12 @@ fn main() {
                 .run();
         }
         _ => {
-            let nn_config = NetworkConfig::default().with_shape(&[6, 10, 8, 3]);
+            let nn_config = NetworkConfig::default()
+                .with_shape(&[7, 8, 3])
+                .with_activation(ReLu);
             let mut sim = Simulator::new(PongEnv::new(), Population::new(nn_config, 5));
-            sim.run(10, 5);
+            let results = sim.run(3, 1);
+            println!("{:#?}", results); // TODO: how do I tell the simulation which agents to Save?
         }
     }
 }
