@@ -11,7 +11,12 @@ use avian2d::{
     },
     physics_transform::Position,
 };
-use bevy::{gltf::gltf::animation::Property::Translation, prelude::*};
+use bevy::prelude::*;
+use brab::{
+    bevy::{Action, Brain, Observation, think},
+    network::{config::NetworkConfig, neural_functions::ReLu, neural_network::NeuralNetwork},
+};
+use nalgebra::dvector;
 
 // Pong
 pub const PLAYER_SPEED: f32 = 200.0; // pixels per second 
@@ -21,10 +26,6 @@ const PAD_DISPLACEMENT: f32 = 160.;
 const PAD_STIFNESS: f32 = 0.6;
 const FIELD_SIZE: Vec2 = vec2(380., 216.);
 
-// Agents, Player and I/O
-#[derive(Resource, Default)]
-pub struct AgentAction(pub f32); // -1, 0, 1
-
 #[derive(Component)]
 pub struct PlayerInput(pub f32); // -1, 0, 1
 
@@ -32,8 +33,6 @@ pub struct PlayerInput(pub f32); // -1, 0, 1
 pub struct Human;
 #[derive(Component)]
 pub struct Bot;
-#[derive(Component)]
-pub struct Agent;
 
 // Basic elements of pong
 #[derive(Component)]
@@ -70,8 +69,11 @@ impl Plugin for PongCorePlugin {
             .add_observer(check_for_goal)
             .add_observer(on_respawn_ball)
             .add_systems(PreStartup, (spawn_map).chain())
-            .add_systems(FixedUpdate, (move_players, limit_ball_speed).chain())
-            .add_systems(Update, (bot_input, human_input, agent_input));
+            .add_systems(
+                FixedUpdate,
+                (move_players, limit_ball_speed, sense, think, act).chain(),
+            )
+            .add_systems(Update, (bot_input, human_input));
 
         info!("Pong's Core Plugin enabled");
     }
@@ -82,7 +84,15 @@ fn spawn_map(mut commands: Commands) {
     // Simple Bot
     commands.spawn((
         Team::Left,
-        Bot,
+        // Brab agent components
+        Observation(dvector![0., 0., 0., 0.]),
+        Brain(NeuralNetwork::from_config(
+            NetworkConfig::default()
+                .with_shape(&[6, 6, 3])
+                .with_activation(ReLu),
+        )),
+        Action(dvector![0., 0., 0.]),
+        //
         PlayerInput(0.),
         Transform::from_xyz(-PAD_DISPLACEMENT, 0., 0.),
         Pad,
@@ -95,8 +105,15 @@ fn spawn_map(mut commands: Commands) {
     // Brab Agent
     commands.spawn((
         Team::Right,
-        Agent,
-        // Human,
+        // Brab agent components
+        Observation(dvector![0., 0., 0., 0.]),
+        Brain(NeuralNetwork::from_config(
+            NetworkConfig::default()
+                .with_shape(&[6, 6, 3])
+                .with_activation(ReLu),
+        )),
+        Action(dvector![0., 0., 0.]),
+        //
         PlayerInput(0.),
         Transform::from_xyz(PAD_DISPLACEMENT, 0., 0.),
         Pad,
@@ -188,11 +205,6 @@ fn human_input(
     human.0 = dir;
 }
 
-fn agent_input(action: Res<AgentAction>, agent: Single<&mut PlayerInput, With<Agent>>) {
-    let mut agent_input = agent.into_inner();
-    agent_input.0 = action.0;
-}
-
 fn check_for_goal(
     event: On<CollisionStart>,
     mut commands: Commands,
@@ -232,5 +244,34 @@ fn on_respawn_ball(
 ) {
     let (mut b_pos, mut b_vel) = ball.into_inner();
     *b_pos = Position::from_xy(0., 0.);
-    b_vel.0 = vec2(0., 0.);
+    let rand_dir = vec2(
+        2. * rand::random::<f32>() - 1.,
+        200. * rand::random::<f32>() - 100.,
+    );
+    b_vel.0 = rand_dir;
+}
+
+// Agents sensing
+fn sense(
+    ball: Single<(&Position, &LinearVelocity), With<Ball>>,
+    agent: Query<(&Position, &mut Observation)>,
+) {
+    let (ball_pos, ball_vel) = ball.into_inner();
+    for (agent_pos, mut o) in agent {
+        o.0 = dvector![
+            ball_pos.x as f64,
+            ball_pos.y as f64,
+            ball_vel.x as f64,
+            ball_vel.y as f64,
+            agent_pos.x as f64,
+            agent_pos.y as f64
+        ];
+    }
+}
+
+// Agents action
+fn act(agent: Query<(&mut PlayerInput, &Action)>) {
+    for (mut input, action) in agent {
+        input.0 = action.0.argmax().0 as f32 - 1.;
+    }
 }
