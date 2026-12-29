@@ -22,7 +22,7 @@ By using Bevy we have a game engine for the pong.
 - [x] Resources
 - [x] Sounds
 - [x] Images
-- [x] Text
+- [ ] Text
 - [ ] Animations
 - [ ] Particles
 - [ ] UI

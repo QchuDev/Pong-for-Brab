@@ -24,51 +24,58 @@ pub const BALL_SPEED: f32 = 220.0;
 pub const BALL_WAIT: f32 = 2.0;
 const PAD_DISPLACEMENT: f32 = 160.;
 const PAD_STIFNESS: f32 = 0.6;
-const FIELD_SIZE: Vec2 = vec2(380., 216.);
+pub const FIELD_SIZE: Vec2 = vec2(380., 216.);
 
 #[derive(Component)]
 pub struct PlayerInput(pub f32); // -1, 0, 1
-
 #[derive(Component)]
 pub struct Human;
 #[derive(Component)]
 pub struct Bot;
-
-// Basic elements of pong
 #[derive(Component)]
 pub struct Pad;
 #[derive(Component)]
 pub struct Ball;
 #[derive(Component)]
 pub struct Goal;
-
-#[derive(Component, Clone)]
-enum Team {
+#[derive(Component, Clone, PartialEq, Debug)]
+pub enum Team {
     Left = 0,
     Right = 1,
 }
 
-#[derive(Resource)]
+// Match has: 1ball, 2pads, 1score and 1 origin
+#[derive(Resource, Default)]
+pub struct MatchIndex(pub Vec<MatchEntities>);
+pub struct MatchEntities {
+    pub ball: Entity,
+    pub pads: [Entity; 2],
+    pub score: Entity,
+    pub origin: Vec2,
+}
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct MatchId(pub usize);
+#[derive(Component)]
 pub struct MatchScore(pub usize, pub usize); // TEAM LEFT - TEAM RIGHT
 
 #[derive(Event)]
-pub struct ScoreEvent(Team);
-
+pub struct ScoreEvent {
+    pub match_id: usize,
+    pub team: Team,
+}
 #[derive(Event)]
-pub struct RespawnBall;
-
+pub struct RespawnBall(pub usize);
 #[derive(Event)]
 pub struct ResetMatch;
 
 pub struct PongCorePlugin;
 impl Plugin for PongCorePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(MatchScore(0, 0))
-            .insert_resource(Gravity::ZERO)
+        app.insert_resource(Gravity::ZERO)
             .add_plugins(PhysicsPlugins::default())
             .add_observer(check_for_goal)
             .add_observer(on_respawn_ball)
-            .add_systems(PreStartup, (spawn_map).chain())
+            .add_systems(PreStartup, (spawn_multiple_maps).chain())
             .add_systems(
                 FixedUpdate,
                 (move_players, limit_ball_speed, sense, think, act).chain(),
@@ -79,101 +86,134 @@ impl Plugin for PongCorePlugin {
     }
 }
 
-// SPAWN EVERYTHING
-fn spawn_map(mut commands: Commands) {
-    // Simple Bot
-    commands.spawn((
-        Team::Left,
-        // Brab agent components
-        Observation(dvector![0., 0., 0., 0.]),
-        Brain(NeuralNetwork::from_config(
-            NetworkConfig::default()
-                .with_shape(&[6, 6, 3])
-                .with_activation(ReLu),
-        )),
-        Action(dvector![0., 0., 0.]),
-        //
-        PlayerInput(0.),
-        Transform::from_xyz(-PAD_DISPLACEMENT, 0., 0.),
-        Pad,
-        Collider::rectangle(8., 30.),
-        RigidBody::Dynamic,
-        LockedAxes::ROTATION_LOCKED.lock_translation_x(),
-        Restitution::new(1.),
-    ));
+const NUMBER_OF_PARALLEL_MATCHES: usize = 100;
+fn spawn_multiple_maps(mut commands: Commands) {
+    let mut index = MatchIndex::default();
+    for i in 0..NUMBER_OF_PARALLEL_MATCHES {
+        index.0.push(spawn_map(&mut commands, i)); // spawn_map devuelve MatchEntities
+    }
+    commands.insert_resource(index);
+}
 
-    // Brab Agent
-    commands.spawn((
-        Team::Right,
-        // Brab agent components
-        Observation(dvector![0., 0., 0., 0.]),
-        Brain(NeuralNetwork::from_config(
-            NetworkConfig::default()
-                .with_shape(&[6, 6, 3])
-                .with_activation(ReLu),
-        )),
-        Action(dvector![0., 0., 0.]),
-        //
-        PlayerInput(0.),
-        Transform::from_xyz(PAD_DISPLACEMENT, 0., 0.),
-        Pad,
-        Collider::rectangle(8., 30.),
-        RigidBody::Dynamic,
-        LockedAxes::ROTATION_LOCKED.lock_translation_x(),
-        Restitution::new(1.),
-    ));
+const SPACING: Vec2 = vec2(420., 260.);
+const COLS: usize = 10;
+fn match_origin(idx: usize) -> Vec2 {
+    vec2(
+        (idx % COLS) as f32 * SPACING.x,
+        (idx / COLS) as f32 * SPACING.y,
+    )
+}
+
+// SPAWN EVERYTHING
+fn spawn_map(commands: &mut Commands, idx: usize) -> MatchEntities {
+    let origin = match_origin(idx);
+    // Every entity of the match is placed at origin + local position
+    let at = |x: f32, y: f32| Transform::from_translation((origin + vec2(x, y)).extend(0.));
+    let id = MatchId(idx);
+
+    let score = commands.spawn((id, MatchScore(0, 0))).id();
+
+    // Agents
+    let agent = |team: Team, x: f32| {
+        (
+            id,
+            team,
+            // Brab agent components
+            Observation(dvector![0., 0., 0., 0., 0., 0.]),
+            Brain(NeuralNetwork::from_config(
+                NetworkConfig::default()
+                    .with_shape(&[6, 6, 3])
+                    .with_activation(ReLu),
+            )),
+            Action(dvector![0., 0., 0.]),
+            //
+            PlayerInput(0.),
+            at(x, 0.),
+            Pad,
+            Collider::rectangle(8., 30.),
+            RigidBody::Dynamic,
+            LockedAxes::ROTATION_LOCKED.lock_translation_x(),
+            Restitution::new(1.),
+        )
+    };
+
+    let bot = |team: Team, x: f32| {
+        (
+            id,
+            Bot,
+            team,
+            PlayerInput(0.),
+            at(x, 0.),
+            Pad,
+            Collider::rectangle(8., 30.),
+            RigidBody::Dynamic,
+            LockedAxes::ROTATION_LOCKED.lock_translation_x(),
+            Restitution::new(1.),
+        )
+    };
+
+    let p1 = commands.spawn(agent(Team::Left, -PAD_DISPLACEMENT)).id();
+    let p2 = commands.spawn(bot(Team::Right, PAD_DISPLACEMENT)).id();
 
     // Ball
-    commands.spawn((
-        Transform::from_xyz(0., 0., 0.),
-        Ball,
-        Collider::circle(4.),
-        RigidBody::Dynamic,
-        LockedAxes::ROTATION_LOCKED,
-        LinearVelocity::from(vec2(rand::random(), rand::random()).normalize() * BALL_SPEED),
-        Restitution::new(1.),
-        SweptCcd {
-            filter: CcdFilter::DEFAULT,
-            mode: SweepMode::NonLinear,
-            threshold: 0.5,
-        },
-        Friction::ZERO,
-        CollisionEventsEnabled,
-    ));
+    let ball = commands
+        .spawn((
+            id,
+            at(0., 0.),
+            Ball,
+            Collider::circle(4.),
+            RigidBody::Dynamic,
+            LockedAxes::ROTATION_LOCKED,
+            LinearVelocity::from(vec2(rand::random(), rand::random()).normalize() * BALL_SPEED),
+            Restitution::new(1.),
+            SweptCcd {
+                filter: CcdFilter::DEFAULT,
+                mode: SweepMode::NonLinear,
+                threshold: 0.5,
+            },
+            Friction::ZERO,
+            CollisionEventsEnabled,
+        ))
+        .id();
 
-    // Spawn goals
+    // Goals
     commands.spawn((
+        id,
         Team::Left, // objective of Team Left
-        Transform::from_xyz(FIELD_SIZE.x * 0.5, 0., 0.),
+        at(FIELD_SIZE.x * 0.5, 0.),
         Goal,
         Collider::rectangle(8., FIELD_SIZE.y),
         RigidBody::Static,
         Restitution::new(1.),
     ));
     commands.spawn((
+        id,
         Team::Right,
-        Transform::from_xyz(-FIELD_SIZE.x * 0.5, 0., 0.),
+        at(-FIELD_SIZE.x * 0.5, 0.),
         Goal,
         Collider::rectangle(8., FIELD_SIZE.y),
         RigidBody::Static,
         Restitution::new(1.),
     ));
 
-    // Spawn top & down walls
-    commands.spawn((
-        Transform::from_xyz(0., FIELD_SIZE.y * 0.5, 0.),
-        Collider::rectangle(FIELD_SIZE.x, 8.),
-        RigidBody::Static,
-        Restitution::new(1.),
-        Friction::ZERO,
-    ));
-    commands.spawn((
-        Transform::from_xyz(0., -FIELD_SIZE.y * 0.5, 0.),
-        Collider::rectangle(FIELD_SIZE.x, 8.),
-        RigidBody::Static,
-        Restitution::new(1.),
-        Friction::ZERO,
-    ));
+    // Top & bottom walls
+    for y in [FIELD_SIZE.y * 0.5, -FIELD_SIZE.y * 0.5] {
+        commands.spawn((
+            id,
+            at(0., y),
+            Collider::rectangle(FIELD_SIZE.x, 8.),
+            RigidBody::Static,
+            Restitution::new(1.),
+            Friction::ZERO,
+        ));
+    }
+
+    MatchEntities {
+        ball,
+        pads: [p1, p2],
+        score,
+        origin,
+    }
 }
 
 fn move_players(players: Query<(&mut LinearVelocity, &PlayerInput)>) {
@@ -183,10 +223,14 @@ fn move_players(players: Query<(&mut LinearVelocity, &PlayerInput)>) {
 }
 
 fn bot_input(
-    bots: Query<(&Transform, &mut PlayerInput), With<Bot>>,
-    ball: Single<&Transform, With<Ball>>,
+    bots: Query<(&MatchId, &Transform, &mut PlayerInput), With<Bot>>,
+    balls: Query<&Transform, With<Ball>>,
+    index: Res<MatchIndex>,
 ) {
-    for (b_transform, mut b_in) in bots {
+    for (id, b_transform, mut b_in) in bots {
+        let Ok(ball) = balls.get(index.0[id.0].ball) else {
+            continue;
+        };
         let diff_y = ball.translation.y - b_transform.translation.y;
         b_in.0 = diff_y.clamp(-1., 1.);
     }
@@ -206,44 +250,53 @@ fn human_input(
 }
 
 fn check_for_goal(
-    event: On<CollisionStart>,
+    ev: On<CollisionStart>,
     mut commands: Commands,
-    ball: Single<Entity, With<Ball>>,
-    goals: Query<(Entity, &Team), With<Goal>>,
-    mut match_score: ResMut<MatchScore>,
+    balls: Query<&MatchId, With<Ball>>,
+    goals: Query<(&MatchId, &Team), With<Goal>>,
+    index: Res<MatchIndex>,
+    mut scores: Query<&mut MatchScore>,
 ) {
-    let ball_e = ball.into_inner();
-    if ball_e != event.collider1 && ball_e != event.collider2 {
+    let (a, b) = (ev.collider1, ev.collider2);
+    let (ball_id, goal_id, team) = match (balls.get(a), goals.get(b), balls.get(b), goals.get(a)) {
+        (Ok(ball), Ok((goal, team)), _, _) => (ball, goal, team),
+        (_, _, Ok(ball), Ok((goal, team))) => (ball, goal, team),
+        _ => return,
+    };
+    // Matches are isolated in space, so this should always hold
+    if ball_id != goal_id {
         return;
     }
-
-    for (g_e, g_t) in goals {
-        if g_e == event.collider1 || g_e == event.collider2 {
-            match g_t {
-                Team::Left => {
-                    match_score.0 += 1;
-                }
-                Team::Right => {
-                    match_score.1 += 1;
-                }
-            }
-            commands.trigger(ScoreEvent(g_t.clone()));
-            commands.trigger(RespawnBall);
+    if let Ok(mut score) = scores.get_mut(index.0[ball_id.0].score) {
+        match team {
+            Team::Left => score.0 += 1,
+            Team::Right => score.1 += 1,
         }
     }
+    commands.trigger(ScoreEvent {
+        match_id: ball_id.0,
+        team: team.clone(),
+    });
+    commands.trigger(RespawnBall(ball_id.0));
 }
+
 const BALL_MIN_SPEED_X: f32 = 200.;
-fn limit_ball_speed(ball: Single<&mut LinearVelocity, With<Ball>>) {
-    let mut ball_vel = ball.into_inner();
-    ball_vel.x = ball_vel.x.signum() * ball_vel.x.max(BALL_MIN_SPEED_X);
+fn limit_ball_speed(balls: Query<&mut LinearVelocity, With<Ball>>) {
+    for mut ball_vel in balls {
+        ball_vel.x = ball_vel.x.signum() * ball_vel.x.max(BALL_MIN_SPEED_X);
+    }
 }
 
 fn on_respawn_ball(
-    _: On<RespawnBall>,
-    ball: Single<(&mut Position, &mut LinearVelocity), With<Ball>>,
+    ev: On<RespawnBall>,
+    index: Res<MatchIndex>,
+    mut balls: Query<(&mut Position, &mut LinearVelocity), With<Ball>>,
 ) {
-    let (mut b_pos, mut b_vel) = ball.into_inner();
-    *b_pos = Position::from_xy(0., 0.);
+    let m = &index.0[ev.0];
+    let Ok((mut b_pos, mut b_vel)) = balls.get_mut(m.ball) else {
+        return;
+    };
+    *b_pos = Position(m.origin);
     let rand_dir = vec2(
         2. * rand::random::<f32>() - 1.,
         200. * rand::random::<f32>() - 100.,
@@ -251,20 +304,26 @@ fn on_respawn_ball(
     b_vel.0 = rand_dir;
 }
 
-// Agents sensing
+// Agents sensing (positions are relative to the match origin)
 fn sense(
-    ball: Single<(&Position, &LinearVelocity), With<Ball>>,
-    agent: Query<(&Position, &mut Observation)>,
+    index: Res<MatchIndex>,
+    balls: Query<(&Position, &LinearVelocity), With<Ball>>,
+    agents: Query<(&MatchId, &Position, &mut Observation)>,
 ) {
-    let (ball_pos, ball_vel) = ball.into_inner();
-    for (agent_pos, mut o) in agent {
+    for (id, agent_pos, mut o) in agents {
+        let m = &index.0[id.0];
+        let Ok((ball_pos, ball_vel)) = balls.get(m.ball) else {
+            continue;
+        };
+        let ball_rel = ball_pos.0 - m.origin;
+        let agent_rel = agent_pos.0 - m.origin;
         o.0 = dvector![
-            ball_pos.x as f64,
-            ball_pos.y as f64,
+            ball_rel.x as f64,
+            ball_rel.y as f64,
             ball_vel.x as f64,
             ball_vel.y as f64,
-            agent_pos.x as f64,
-            agent_pos.y as f64
+            agent_rel.x as f64,
+            agent_rel.y as f64
         ];
     }
 }
