@@ -13,7 +13,11 @@ use avian2d::{
 };
 use bevy::prelude::*;
 use brab::{
-    bevy::{Action, Brain, Observation, think},
+    bevy::{
+        agent::{Action, Brain, Observation, think},
+        algorithms::neuroevo::NextGeneration,
+        fitness::Fitness,
+    },
     network::{config::NetworkConfig, neural_functions::ReLu, neural_network::NeuralNetwork},
 };
 use nalgebra::dvector;
@@ -21,10 +25,13 @@ use nalgebra::dvector;
 // Pong
 pub const PLAYER_SPEED: f32 = 200.0; // pixels per second 
 pub const BALL_SPEED: f32 = 220.0;
-pub const BALL_WAIT: f32 = 2.0;
 const PAD_DISPLACEMENT: f32 = 160.;
 const PAD_STIFNESS: f32 = 0.6;
 pub const FIELD_SIZE: Vec2 = vec2(380., 216.);
+const NUMBER_OF_PARALLEL_MATCHES: usize = 16;
+const BALL_MIN_SPEED_X: f32 = 200.;
+const SPACING: Vec2 = vec2(420., 300.);
+const COLS: usize = 4;
 
 #[derive(Component)]
 pub struct PlayerInput(pub f32); // -1, 0, 1
@@ -65,8 +72,6 @@ pub struct ScoreEvent {
 }
 #[derive(Event)]
 pub struct RespawnBall(pub usize);
-#[derive(Event)]
-pub struct ResetMatch;
 
 pub struct PongCorePlugin;
 impl Plugin for PongCorePlugin {
@@ -75,6 +80,7 @@ impl Plugin for PongCorePlugin {
             .add_plugins(PhysicsPlugins::default())
             .add_observer(check_for_goal)
             .add_observer(on_respawn_ball)
+            .add_observer(reset_matches)
             .add_systems(PreStartup, (spawn_multiple_maps).chain())
             .add_systems(
                 FixedUpdate,
@@ -86,17 +92,14 @@ impl Plugin for PongCorePlugin {
     }
 }
 
-const NUMBER_OF_PARALLEL_MATCHES: usize = 100;
 fn spawn_multiple_maps(mut commands: Commands) {
     let mut index = MatchIndex::default();
     for i in 0..NUMBER_OF_PARALLEL_MATCHES {
-        index.0.push(spawn_map(&mut commands, i)); // spawn_map devuelve MatchEntities
+        index.0.push(spawn_match(&mut commands, i)); // spawn_map devuelve MatchEntities
     }
     commands.insert_resource(index);
 }
 
-const SPACING: Vec2 = vec2(420., 260.);
-const COLS: usize = 10;
 fn match_origin(idx: usize) -> Vec2 {
     vec2(
         (idx % COLS) as f32 * SPACING.x,
@@ -105,7 +108,7 @@ fn match_origin(idx: usize) -> Vec2 {
 }
 
 // SPAWN EVERYTHING
-fn spawn_map(commands: &mut Commands, idx: usize) -> MatchEntities {
+fn spawn_match(commands: &mut Commands, idx: usize) -> MatchEntities {
     let origin = match_origin(idx);
     // Every entity of the match is placed at origin + local position
     let at = |x: f32, y: f32| Transform::from_translation((origin + vec2(x, y)).extend(0.));
@@ -235,7 +238,6 @@ fn bot_input(
         b_in.0 = diff_y.clamp(-1., 1.);
     }
 }
-
 fn human_input(
     kb_input: Res<ButtonInput<KeyCode>>,
     mut human: Single<&mut PlayerInput, With<Human>>,
@@ -280,7 +282,6 @@ fn check_for_goal(
     commands.trigger(RespawnBall(ball_id.0));
 }
 
-const BALL_MIN_SPEED_X: f32 = 200.;
 fn limit_ball_speed(balls: Query<&mut LinearVelocity, With<Ball>>) {
     for mut ball_vel in balls {
         ball_vel.x = ball_vel.x.signum() * ball_vel.x.max(BALL_MIN_SPEED_X);
@@ -332,5 +333,25 @@ fn sense(
 fn act(agent: Query<(&mut PlayerInput, &Action)>) {
     for (mut input, action) in agent {
         input.0 = action.0.argmax().0 as f32 - 1.;
+    }
+}
+
+fn reset_matches(
+    _: On<NextGeneration>,
+    mut commands: Commands,
+    balls: Query<&MatchId, With<Ball>>,
+    scores: Query<&mut MatchScore>,
+    fitness: Query<&mut Fitness>,
+) {
+    for mut score in scores {
+        *score = MatchScore(0, 0);
+    }
+
+    for mut f in fitness {
+        f.0 = 0.;
+    }
+
+    for id in &balls {
+        commands.trigger(RespawnBall(id.0));
     }
 }

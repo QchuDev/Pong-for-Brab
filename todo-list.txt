@@ -1,3 +1,9 @@
-1. Agent Generations, save the best agents for next one
+1. Agent Generations, save the best agents for next one 
+  - Something that stores Agents   << from brab   ✅
+  - Something that Mutate them    << from brab    ✅
+
+
 2. Save best NN for each generation
-3. ...
+  - Using persistence and at the end of each gen   << from brab
+
+3. 

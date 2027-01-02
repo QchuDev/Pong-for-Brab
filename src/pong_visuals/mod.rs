@@ -1,4 +1,5 @@
 use crate::{
+    brab_training::GenerationsTracker,
     pong_core::{
         Ball, Bot, FIELD_SIZE, Goal, Human, MatchId, MatchIndex, MatchScore, Pad, ScoreEvent,
     },
@@ -6,7 +7,7 @@ use crate::{
 };
 use avian2d::collision::collision_events::CollisionStart;
 use bevy::{prelude::*, window::WindowResolution};
-use brab::bevy::{Brain, Observation};
+use brab::bevy::{agent::Brain, algorithms::neuroevo::NextGeneration};
 mod camera;
 
 // CONSTANTS ======================
@@ -39,7 +40,8 @@ impl Plugin for PongVisualsPlugin {
         //.add_plugins(PhysicsDebugPlugin)
         .add_observer(update_score_display)
         .add_observer(play_bounce)
-        .add_systems(Startup, (add_sprites).chain());
+        .add_observer(update_gen_track_display)
+        .add_systems(PostStartup, (add_sprites).chain());
 
         info!("Pong's Visuals Plugin enabled");
     }
@@ -54,6 +56,7 @@ fn add_sprites(
     goals: Query<Entity, With<Goal>>,
     ball: Query<Entity, With<Ball>>,
     index: Res<MatchIndex>,
+    gen_tracker: Single<Entity, With<GenerationsTracker>>,
 ) {
     // Pads sprites
     agents.iter().for_each(|agent| {
@@ -104,10 +107,20 @@ fn add_sprites(
             Transform::from_translation((m.origin + vec2(0., local_y)).extend(1.)),
         ));
     }
+
+    commands.entity(gen_tracker.into_inner()).insert((
+        Text2d::new("Gen: 0"),
+        TextFont {
+            font_size: FontSize::Px(GEN_TRACK_FONT_SIZE),
+            ..default()
+        },
+        TextLayout::justify(Justify::Center),
+    ));
 }
 
 const SCORE_HEIGHT_RATIO: f32 = 0.8; // 0 = bottom of the field, 1 = top
 const SCORE_FONT_SIZE: f32 = 24.; // world units
+const GEN_TRACK_FONT_SIZE: f32 = 48.; // world units
 
 fn update_score_display(
     event: On<ScoreEvent>,
@@ -123,6 +136,15 @@ fn update_score_display(
             txt.0 = format!("{} - {}", score.0, score.1);
         }
     }
+}
+
+fn update_gen_track_display(
+    _: On<NextGeneration>,
+    tracker: Single<(&GenerationsTracker, &mut Text2d)>,
+) {
+    let (track, mut text) = tracker.into_inner();
+    text.0.clear();
+    text.0.push_str(format!("Gen: {}", track.0).as_str());
 }
 
 // The bounce sound only follows match 0
